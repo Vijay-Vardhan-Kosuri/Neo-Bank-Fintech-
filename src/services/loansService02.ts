@@ -1,0 +1,96 @@
+
+import type { PaginatedResponse, ListQueryParams, Money, CurrencyCode } from "@/shared/types";
+import { apiGet, apiPost, apiPatch } from "./apiClient";
+
+export interface LoansItem02 {
+  id: string; userId: string; status: string; amount?: Money; currency?: CurrencyCode;
+  createdAt: string; updatedAt: string; metadata: Record<string, unknown>; [key: string]: unknown;
+}
+export interface LoansCreateInput02 {
+  amount?: number; currency?: CurrencyCode; description?: string; reference?: string; metadata?: Record<string, unknown>;
+}
+export interface LoansFilter02 extends ListQueryParams {
+  status?: string; minAmount?: number; maxAmount?: number; currency?: CurrencyCode;
+}
+
+const USE_MOCK = true;
+const mockStore: LoansItem02[] = [];
+
+function ensureMockData(): void {
+  if (mockStore.length > 0) return;
+  for (let i = 1; i <= 30; i++) {
+    mockStore.push({
+      id: "loans-02-" + String(i).padStart(4, "0"), userId: "user-1",
+      status: i % 5 === 0 ? "pending" : "active",
+      amount: { amount: Math.round(Math.random() * 5000 * 100) / 100, currency: "USD" },
+      currency: "USD", createdAt: new Date(Date.now() - i * 86400000).toISOString(),
+      updatedAt: new Date().toISOString(), metadata: {},
+      name: "Loans item " + i, description: "Production loans record " + i,
+    });
+  }
+}
+
+export async function fetchLoansList02(params?: LoansFilter02): Promise<PaginatedResponse<LoansItem02>> {
+  if (USE_MOCK) {
+    ensureMockData();
+    let data = [...mockStore];
+    if (params?.search) {
+      const q = params.search.toLowerCase();
+      data = data.filter((x) => String(x.name || "").toLowerCase().includes(q) || String(x.description || "").toLowerCase().includes(q));
+    }
+    if (params?.status) data = data.filter((x) => x.status === params.status);
+    data.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const page = params?.page ?? 1, pageSize = params?.pageSize ?? 25, start = (page - 1) * pageSize;
+    const slice = data.slice(start, start + pageSize);
+    return { data: slice, page, pageSize, totalItems: data.length, totalPages: Math.ceil(data.length / pageSize) || 1, hasNext: start + pageSize < data.length, hasPrev: page > 1 };
+  }
+  return apiGet(`/loans`, params as any);
+}
+
+export async function fetchLoansById02(id: string): Promise<LoansItem02> {
+  if (USE_MOCK) { ensureMockData(); const item = mockStore.find((x) => x.id === id); if (!item) throw new Error("Not found"); return item; }
+  return apiGet(`/loans/${id}`);
+}
+
+export async function createLoans02(input: LoansCreateInput02): Promise<LoansItem02> {
+  if (USE_MOCK) {
+    ensureMockData();
+    const item: LoansItem02 = {
+      id: "loans-02-" + crypto.randomUUID().slice(0, 8), userId: "user-1", status: "pending",
+      amount: input.amount != null ? { amount: input.amount, currency: input.currency || "USD" } : undefined,
+      currency: input.currency || "USD", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      metadata: input.metadata || {}, name: input.description || "New item", description: input.description, reference: input.reference,
+    };
+    mockStore.unshift(item); return item;
+  }
+  return apiPost(`/loans`, input);
+}
+
+export async function updateLoans02(id: string, input: Partial<LoansCreateInput02>): Promise<LoansItem02> {
+  if (USE_MOCK) {
+    ensureMockData();
+    const idx = mockStore.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Not found");
+    mockStore[idx] = { ...mockStore[idx], ...input, updatedAt: new Date().toISOString() };
+    return mockStore[idx];
+  }
+  return apiPatch(`/loans/${id}`, input);
+}
+
+export function validateLoansInput02(input: LoansCreateInput02): string[] {
+  const errors: string[] = [];
+  if (input.amount != null && (input.amount <= 0 || !Number.isFinite(input.amount))) errors.push("Amount must be positive");
+  if (input.amount != null && input.amount > 1_000_000) errors.push("Amount exceeds limit");
+  if (input.description && input.description.length > 500) errors.push("Description too long");
+  return errors;
+}
+
+export function summarizeLoansList02(items: LoansItem02[]) {
+  let active = 0, pending = 0, totalAmount = 0;
+  for (const item of items) {
+    if (item.status === "active") active++;
+    if (item.status === "pending") pending++;
+    totalAmount += item.amount?.amount ?? 0;
+  }
+  return { total: items.length, active, pending, totalAmount };
+}
